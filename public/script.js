@@ -5,6 +5,7 @@ let myId;
 let selectedCard;
 
 const Hand = new Map();
+const AttackCards = new Map();
 
 let message;
 let handDiv;
@@ -46,7 +47,7 @@ socket.on("getHand", (sHand) => {
   handDiv.innerHTML = "";
   hand.forEach((card) => {
     const cardDiv = createCardElement(card);
-    cardDiv.addEventListener("click", (e) => playCard(e));
+    cardDiv.addEventListener("click", (e) => playAttackCard(e));
     handDiv.appendChild(cardDiv);
 
     Hand.set(cardDiv, card);
@@ -64,37 +65,38 @@ socket.on("defender", () => {
 });
 
 // need to add more functionality to attack card.
-socket.on("cardPlayed", (card) => {
+socket.on("attackPlayed", (card) => {
   console.log("Card played:", card);
   const cardDiv = createCardElement(card);
+  cardDiv.addEventListener("click", (e) => playDefendCard(e));
+  cardDiv.className += " attack-card";
   attatckDiv.appendChild(cardDiv);
+  AttackCards.set(cardDiv, card);
 });
 
 socket.on("disconnect", () => {
   console.log("Disconnected from server");
 });
 
-// send a card off to the server
-// Needs to get uppdated
-function playCard(card) {
-  console.log("play card clicked");
-  if (card.target === selectedCard) {
-  socket.emit("playCard", Hand.get(card.target),myId);
-  }else{
-    selectedCard = card.target;
-  }
-}
-
 socket.on("canPlay", (card) => {
-  console.log("can play card:", card);
-
-    for (let [cardDiv, storedCard] of Hand.entries()) {
+  for (let [cardDiv, storedCard] of Hand.entries()) {
     if (storedCard.rank === card.rank && storedCard.suit === card.suit) {
-      Hand.delete(cardDiv); 
-      cardDiv.remove(); 
+      Hand.delete(cardDiv);
+      cardDiv.remove();
       break;
     }
   }
+});
+
+
+socket.on("defendPlayed", (defendCard, attackCard) => {
+console.log("Defend card played:", defendCard);
+console.log("Against attack card:", attackCard);
+const attackHTMLElement = [...AttackCards].find(([key, value]) =>  value.rank === attackCard.rank && value.suit === attackCard.suit)[0];
+attackHTMLElement.removeEventListener("click", playDefendCard);
+const cardDiv = createCardElement(defendCard);
+cardDiv.className += " defend-card";
+attackHTMLElement.appendChild(cardDiv);
 });
 
 // create a card element and return it
@@ -105,4 +107,25 @@ function createCardElement(card) {
   cardDiv.height = 170;
   cardDiv.className = "card";
   return cardDiv;
+}
+
+// send a card off to the server
+function playAttackCard(card) {
+  if (card.target === selectedCard) {
+    socket.emit("playCard", Hand.get(card.target), myId);
+  } else {
+    selectedCard = card.target;
+  }
+}
+
+function playDefendCard(card) {
+  console.log("card.target:", card.target);
+  if (selectedCard !== null) {
+    socket.emit(
+      "defendCard",
+      Hand.get(selectedCard),
+      AttackCards.get(card.target),
+      myId
+    );
+  }
 }
