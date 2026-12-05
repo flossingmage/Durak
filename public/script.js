@@ -3,6 +3,7 @@ const socket = io();
 let currentGame;
 let myPlayerId;
 let selectedCard = null;
+let endTurnRequested = false;
 
 const Hand = new Map();
 const AttackCards = new Map();
@@ -39,14 +40,17 @@ socket.on("gameJoined", (data) => {
 });
 
 socket.on("endTurnRequested", (playerId) => {
-  message.textContent =
-    playerId === myPlayerId
-      ? "Waiting for the other player to end the turn"
-      : "The other player wants to end the turn";
+  if (playerId === myPlayerId) {
+    endTurnRequested = true;
+  }
+  message.textContent = endTurnRequested
+    ? "Waiting for the other players to end the turn"
+    : "The other players wants to end the turn";
 });
 
 // clear the table and show the new roles
 socket.on("turnEnded", ({ attackerId, defenderId }) => {
+  endTurnRequested = false;
   attackDiv.innerHTML = "";
   AttackCards.clear();
   if (myPlayerId === attackerId) {

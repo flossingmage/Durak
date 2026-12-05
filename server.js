@@ -115,7 +115,7 @@ io.on("connection", (socket) => {
     "endTurn",
     safe(() => {
       const game = games.get(socket.gameId);
-      if (game && game.started) game.reciveEndTurnRequest(socket.id);
+      if (game && game.started) game.receiveEndTurnRequest(socket.id);
     }),
   );
 
@@ -171,7 +171,8 @@ class Game {
   createDeck() {
     this.deck = [];
     const Suits = ["hearts", "diamonds", "clubs", "spades"];
-    const Ranks = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14];
+    //const Ranks = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14];
+    const Ranks = [10, 11, 12, 13, 14];
 
     for (const Suit of Suits) {
       for (const Rank of Ranks) {
@@ -316,19 +317,33 @@ class Game {
     emitToGame(this.id, "defendPlayed", played, beaten);
   }
 
+  defenderPickedUp() {
+    this.cardsInPlay.forEach((card) => {
+      this.currentDefender.hand.push(card);
+    });
+  }
+
   endTurn() {
     console.log("Ending turn");
     this.endTurnCount = 0;
     this.players.forEach((player) => (player.endTurnRequested = false));
 
-    this.dealCards();
-    this.sendHands();
+    if (this.cardsAttacking.length > 0) {
+      this.defenderPickedUp();
 
-    this.currentAttacker = this.currentDefender;
+      const nextAttackerIndex =
+        (this.players.indexOf(this.currentDefender) + 1) % this.players.length;
+      this.currentAttacker = this.players[nextAttackerIndex];
+    } else {
+      this.currentAttacker = this.currentDefender;
+    }
 
     const nextDefenderIndex =
       (this.players.indexOf(this.currentAttacker) + 1) % this.players.length;
     this.currentDefender = this.players[nextDefenderIndex];
+
+    this.dealCards();
+    this.sendHands();
 
     emitToGame(this.id, "turnEnded", {
       attackerId: this.currentAttacker.id,
@@ -340,10 +355,10 @@ class Game {
     this.attackCount = 0;
   }
 
-  reciveEndTurnRequest(playerSocketId) {
+  receiveEndTurnRequest(playerSocketId) {
     const player = this.getPlayerBySocketId(playerSocketId);
 
-    if (!player || player.endTurnRequested) return;
+    if (!player || player.endTurnRequested || this.attackCount == 0) return;
 
     player.endTurnRequested = true;
     this.endTurnCount++;
