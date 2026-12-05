@@ -111,6 +111,14 @@ io.on("connection", (socket) => {
     }),
   );
 
+  socket.on(
+    "endTurn",
+    safe(() => {
+      const game = games.get(socket.gameId);
+      if (game && game.started) game.reciveEndTurnRequest(socket.id);
+    }),
+  );
+
   // Handle player disconnection: end the game and tell the other players
   socket.on(
     "disconnect",
@@ -133,7 +141,7 @@ app.get("/", (req, res) => {
   res.sendFile(path.join(PUBLIC_DIR, "index.html"));
 });
 
-const PORT = 3000;
+const PORT = process.env.PORT || 3000;
 server.listen(PORT, () => {
   console.log(`Server running on port http://localhost:${PORT}`);
 });
@@ -147,7 +155,7 @@ class Game {
     this.id = id;
     this.deck = [];
     this.players = [];
-    this.maxPlayers = 2;
+    this.maxPlayers = 3;
     this.started = false;
     this.trump = null;
     this.trumpCard = null;
@@ -157,9 +165,11 @@ class Game {
     this.cardsAttacking = [];
     this.attackCount = 0;
     this.maxAttacks = 6;
+    this.endTurnCount = 0;
   }
 
   createDeck() {
+    this.deck = [];
     const Suits = ["hearts", "diamonds", "clubs", "spades"];
     const Ranks = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14];
 
@@ -186,17 +196,11 @@ class Game {
     return this.deck.shift();
   }
 
-  fillHand(player) {
-    while (player.hand.length < 6 && this.deck.length > 0) {
-      player.hand.push(this.drawCard());
-    }
-  }
-
-  // Only deal cards at the start of the game
   dealCards() {
     for (const player of this.players) {
-      player.hand = [];
-      this.fillHand(player);
+      while (player.hand.length < 6 && this.deck.length > 0) {
+        player.hand.push(this.drawCard());
+      }
       console.log(`Dealt cards to player ${player.name}:`, player.hand);
     }
   }
@@ -229,7 +233,8 @@ class Game {
         socket: socket,
         name: playerName,
         hand: [],
-        id: this.players.length + 1,
+        id: this.players.length,
+        endTurnRequested: false,
       };
       this.players.push(player);
       console.log(`Player ${playerName} joined game ${this.id}`);
@@ -261,7 +266,7 @@ class Game {
       return player === this.currentAttacker;
     }
 
-    // after that, the rank must already be on the table
+    // rank must be in play
     return this.cardsInPlay.some((c) => c.rank === card.rank);
   }
 
@@ -311,6 +316,45 @@ class Game {
     emitToGame(this.id, "defendPlayed", played, beaten);
   }
 
+  endTurn() {
+    console.log("Ending turn");
+    this.endTurnCount = 0;
+    this.players.forEach((player) => (player.endTurnRequested = false));
+
+    this.dealCards();
+    this.sendHands();
+
+    const nextAttackerIndex =
+      (this.currentAttacker.id + 1) % this.players.length;
+    const nextDefenderIndex =
+      (this.currentDefender.id + 1) % this.players.length;
+    this.currentAttacker = this.players[nextAttackerIndex];
+    this.currentDefender = this.players[nextDefenderIndex];
+
+    emitToGame(this.id, "turnEnded", {
+      attackerId: this.currentAttacker.id,
+      defenderId: this.currentDefender.id,
+    });
+
+    this.cardsInPlay = [];
+    this.cardsAttacking = [];
+    this.attackCount = 0;
+  }
+
+  reciveEndTurnRequest(playerSocketId) {
+    const player = this.getPlayerBySocketId(playerSocketId);
+
+    if (!player || player.endTurnRequested) return;
+
+    player.endTurnRequested = true;
+    this.endTurnCount++;
+    emitToGame(this.id, "endTurnRequested", player.id);
+
+    if (this.endTurnCount === this.players.length) {
+      this.endTurn();
+    }
+  }
+
   // select the first attacker by who has the lowest trump card. selects the defender as the person next to attacker.
   sendFirstAttackAndDefender() {
     let cardLowest = null;
@@ -325,27 +369,29 @@ class Game {
       }
     }
     if (!this.currentAttacker) {
-      this.currentAttacker = this.players[0];
+      return this.startGame();
     }
     this.currentAttacker.socket.emit("attacker");
     const defenderIndex =
       (this.players.indexOf(this.currentAttacker) + 1) % this.players.length;
     this.currentDefender = this.players[defenderIndex];
     this.currentDefender.socket.emit("defender");
+
+    // this is here to make sure attaker/defender are set and donesnt need a reshuffle
+    this.sendHands();
   }
 
   startGame() {
     this.started = true;
-    console.log(
-      `Game ${this.id} is starting with players:`,
-      this.players.map((p) => p.name),
-    );
+    this.players.forEach((player) => {
+      player.hand = [];
+      player.endTurnRequested = false;
+    });
     this.createDeck();
     this.shuffleDeck();
     this.dealCards();
     this.getTrump();
     emitToGame(this.id, "trump", this.trumpCard);
-    this.sendHands();
     this.sendFirstAttackAndDefender();
   }
 }

@@ -1,6 +1,7 @@
 const socket = io();
 
 let currentGame;
+let myPlayerId;
 let selectedCard = null;
 
 const Hand = new Map();
@@ -17,6 +18,11 @@ document.addEventListener("DOMContentLoaded", () => {
   handDiv = document.querySelector(".hand");
   attackDiv = document.querySelector(".attack");
   trumpDiv = document.querySelector(".trump");
+
+  // clicking the trump card asks the server to end the turn
+  trumpDiv.addEventListener("click", () => {
+    socket.emit("endTurn");
+  });
 });
 
 socket.on("connect", () => {
@@ -28,7 +34,28 @@ socket.on("connect", () => {
 
 socket.on("gameJoined", (data) => {
   currentGame = data.gameId;
+  myPlayerId = data.playerId;
   console.log(`Joined game: ${currentGame}`);
+});
+
+socket.on("endTurnRequested", (playerId) => {
+  message.textContent =
+    playerId === myPlayerId
+      ? "Waiting for the other player to end the turn"
+      : "The other player wants to end the turn";
+});
+
+// clear the table and show the new roles
+socket.on("turnEnded", ({ attackerId, defenderId }) => {
+  attackDiv.innerHTML = "";
+  AttackCards.clear();
+  if (myPlayerId === attackerId) {
+    message.textContent = "You are the Attacker";
+  } else if (myPlayerId === defenderId) {
+    message.textContent = "You are the Defender";
+  } else {
+    message.textContent = "";
+  }
 });
 
 socket.on("waitingForPlayer", (data) => {
