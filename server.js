@@ -324,11 +324,10 @@ class Game {
     this.dealCards();
     this.sendHands();
 
-    const nextAttackerIndex =
-      (this.currentAttacker.id + 1) % this.players.length;
+    this.currentAttacker = this.currentDefender;
+
     const nextDefenderIndex =
-      (this.currentDefender.id + 1) % this.players.length;
-    this.currentAttacker = this.players[nextAttackerIndex];
+      (this.players.indexOf(this.currentAttacker) + 1) % this.players.length;
     this.currentDefender = this.players[nextDefenderIndex];
 
     emitToGame(this.id, "turnEnded", {
