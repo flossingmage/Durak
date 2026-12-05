@@ -107,6 +107,7 @@ function emitToGame(gameId, event, ...data) {
 }
 
 class Game {
+  //TODO: add game current state, keep track the players hands
   constructor(id) {
     this.id = id;
     this.deck = [];
@@ -145,7 +146,7 @@ class Game {
     return this.deck.pop();
   }
 
-  // Only call on game start
+  // Only deal cards at the start of the game
   dealCards() {
     for (let player of this.players) {
       player.hand = [];
@@ -160,11 +161,14 @@ class Game {
     }
   }
 
+  // peek the last card in the deck to determine the trump suit
   getTrump() {
     this.trump = this.deck[this.deck.length - 1].suit;
     console.log(`Trump suit is ${this.trump}`);
   }
 
+  // adds player if there is space
+  // TODO: make sure the game didn't start
   playerJoin(socket, playerName) {
     if (this.players.length < this.maxPlayers) {
       const player = {
@@ -180,6 +184,7 @@ class Game {
     return null;
   }
 
+  // sends the players their hands
   sendHands() {
     console.log("sending hand");
     this.players.forEach((player) => {
@@ -187,20 +192,9 @@ class Game {
     });
   }
 
-  playerHasCard(player, card) {
-    return player.hand.some(
-      (c) => c.suit === card.suit && c.rank === card.rank,
-    );
-  }
-
-  getPlayerBySocketId(socketId) {
-    return this.players.find((player) => player.socket.id === socketId);
-  }
-
-  playAttack(card, playerSocketId) {
-    const player = this.getPlayerBySocketId(playerSocketId);
-
-    if (this.playerHasCard(player, card) && this.canPlayAttack(card, player)) {
+  playCard(card, playerSocketId) {
+    if (this.canPlayCard(card, playerSocketId)) {
+      emitToGame(this.id, "cardPlayed", card);
       this.cardsInPlay.push(card);
       this.cardsAttacking.push(card);
       emitToGame(this.id, "attackPlayed", card);
@@ -251,7 +245,7 @@ class Game {
   }
 
   // select the first attacker buy who has the lowest trump card. selects the defender as the person next to attacker.
-  sendFirstAttackAndDefender() {
+  sentFirstAttackAndDefender() {
     let cardLowest = null;
     for (let player of this.players) {
       for (let card of player.hand) {
