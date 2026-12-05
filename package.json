@@ -4,7 +4,7 @@
   "main": "index.js",
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1",
-    "start": "node public/server.js"
+    "start": "node server.js"
   },
   "keywords": [],
   "author": "",
@@ -13,7 +13,6 @@
   "dependencies": {
     "express": "^5.1.0",
     "serve-favicon": "^2.5.1",
-    "socket.io": "^4.8.1",
-    "sockets": "^0.4.2"
+    "socket.io": "^4.8.1"
   }
 }

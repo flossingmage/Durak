@@ -8,93 +8,129 @@ const app = express();
 const server = http.createServer(app);
 const io = socketIo(server);
 
-app.use(favicon(path.join(__dirname, "favicon.ico")));
-app.use(express.static(path.join(__dirname)));
-let games = new Map();
+const PUBLIC_DIR = path.join(__dirname, "public");
 
-//script.js
+app.use(favicon(path.join(PUBLIC_DIR, "favicon.ico")));
+app.use(express.static(PUBLIC_DIR));
+const games = new Map();
+
+// Wraps a socket handler so a bad message can't crash the whole server
+function safe(handler) {
+  return (...args) => {
+    try {
+      handler(...args);
+    } catch (err) {
+      console.error("Error handling socket event:", err);
+    }
+  };
+}
+
+function isValidCard(card) {
+  return (
+    card !== null &&
+    typeof card === "object" &&
+    typeof card.suit === "string" &&
+    typeof card.rank === "number"
+  );
+}
+
+function sameCard(a, b) {
+  return a.rank === b.rank && a.suit === b.suit;
+}
 
 io.on("connection", (socket) => {
-  socket.on("joinGame", (playerName) => {
-    let game;
+  socket.on(
+    "joinGame",
+    safe((playerName) => {
+      // A socket can only be in one game
+      if (socket.gameId) return;
 
-    // Check if there's an existing game with space for more players
-    for (let gId of games.keys()) {
-      const g = games.get(gId);
-      if (g.players.length < g.maxPlayers) {
-        game = g;
-        break;
+      let game;
+
+      // Find a game that hasn't started and still has space
+      for (const g of games.values()) {
+        if (!g.started && g.players.length < g.maxPlayers) {
+          game = g;
+          break;
+        }
       }
-    }
 
-    // If no game found, create a new one
-    if (!game) {
-      const gameId = `game-${Date.now().toString(36) + Math.random().toString(36).substring(2, 15)}`;
-      game = new Game(gameId);
-      games.set(gameId, game);
-    }
+      // If no game found, create a new one
+      if (!game) {
+        const gameId = `game-${Date.now().toString(36) + Math.random().toString(36).substring(2, 15)}`;
+        game = new Game(gameId);
+        games.set(gameId, game);
+      }
 
-    const player = game.playerJoin(socket, playerName);
+      const player = game.playerJoin(socket, String(playerName || "Player"));
+      if (!player) return;
 
-    // join the socket.io room for this game
-    if (player) {
       socket.join(game.id);
       socket.gameId = game.id;
-
-      const playerData = {
-        playerName: player.name,
-        playerId: player.id,
-        hand: player.hand,
-      };
 
       socket.emit("gameJoined", {
         gameId: game.id,
         playerName: player.name,
-        playerData: playerData,
+        playerId: player.id,
       });
 
       console.log(
         `Player ${player.name} joined game ${game.id} game has ${game.players.length} players.`,
       );
-    }
 
-    // If the game is now full, start it
-    if (game.players.length === game.maxPlayers) {
-      const gameData = {
-        id: game.id,
-        players: game.players.map((p) => ({
-          id: p.id,
-          name: p.name,
-          hand: p.hand,
-        })),
-        maxPlayers: game.maxPlayers,
-      };
+      // If the game is now full, start it
+      if (game.players.length === game.maxPlayers) {
+        emitToGame(game.id, "gameReady", {
+          id: game.id,
+          players: game.players.map((p) => ({ id: p.id, name: p.name })),
+          maxPlayers: game.maxPlayers,
+        });
+        game.startGame();
+      } else {
+        socket.emit("waitingForPlayer", { gameId: game.id });
+      }
+    }),
+  );
 
-      io.to(game.id).emit("gameReady", gameData);
-      game.startGame();
-    } else {
-      socket.emit("waitingForPlayer", { gameId: game.id });
-    }
+  // socket.id is used instead of an id sent by the client, so players can't pretend to be someone else
+  socket.on(
+    "attack",
+    safe((card) => {
+      const game = games.get(socket.gameId);
+      if (game && isValidCard(card)) game.playAttack(card, socket.id);
+    }),
+  );
 
-    socket.on("attack", (card, playerSocketId) => {
-      console.log(card);
-      game.playAttack(card, playerSocketId);
-    });
+  socket.on(
+    "defend",
+    safe((defendCard, attackCard) => {
+      const game = games.get(socket.gameId);
+      if (game && isValidCard(defendCard) && isValidCard(attackCard)) {
+        game.playDefend(defendCard, attackCard, socket.id);
+      }
+    }),
+  );
 
-    socket.on("defend", (defendCard, attackCard, playerSocketId) => {
-      console.log("Defend card received:", defendCard, attackCard);
-      game.playDefend(defendCard, attackCard, playerSocketId);
-    });
-
-    // Handle player disconnection
-    socket.on("disconnect", () => {
+  // Handle player disconnection: end the game and tell the other players
+  socket.on(
+    "disconnect",
+    safe(() => {
       console.log(`Socket ${socket.id} disconnected`);
-    });
-  });
+      const game = games.get(socket.gameId);
+      if (!game) return;
+
+      game.players = game.players.filter((p) => p.socket.id !== socket.id);
+      if (game.started || game.players.length === 0) {
+        emitToGame(game.id, "playerLeft");
+        games.delete(game.id);
+        console.log(`Game ${game.id} ended`);
+      }
+    }),
+  );
 });
 
 app.get("/", (req, res) => {
-  res.sendFile(path.join(__dirname, "index.html"));
+  res.sendFile(path.join(PUBLIC_DIR, "index.html"));
 });
 
 const PORT = 3000;
@@ -107,25 +143,28 @@ function emitToGame(gameId, event, ...data) {
 }
 
 class Game {
-  //TODO: add game current state, keep track the players hands
   constructor(id) {
     this.id = id;
     this.deck = [];
     this.players = [];
     this.maxPlayers = 2;
-    this.trump;
+    this.started = false;
+    this.trump = null;
+    this.trumpCard = null;
     this.currentAttacker = null;
     this.currentDefender = null;
     this.cardsInPlay = [];
     this.cardsAttacking = [];
+    this.attackCount = 0;
+    this.maxAttacks = 6;
   }
 
   createDeck() {
     const Suits = ["hearts", "diamonds", "clubs", "spades"];
     const Ranks = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14];
 
-    for (let Suit of Suits) {
-      for (let Rank of Ranks) {
+    for (const Suit of Suits) {
+      for (const Rank of Ranks) {
         this.deck.push({
           suit: Suit,
           rank: Rank,
@@ -142,17 +181,9 @@ class Game {
     }
   }
 
+  // Draw from the front so the last card in the deck (the trump) is drawn last
   drawCard() {
-    return this.deck.pop();
-  }
-
-  // Only deal cards at the start of the game
-  dealCards() {
-    for (let player of this.players) {
-      player.hand = [];
-      fillHand(player);
-      console.log(`Dealt cards to player ${player.name}:`, player.hand);
-    }
+    return this.deck.shift();
   }
 
   fillHand(player) {
@@ -161,16 +192,39 @@ class Game {
     }
   }
 
-  // peek the last card in the deck to determine the trump suit
+  // Only deal cards at the start of the game
+  dealCards() {
+    for (const player of this.players) {
+      player.hand = [];
+      this.fillHand(player);
+      console.log(`Dealt cards to player ${player.name}:`, player.hand);
+    }
+  }
+
+  // The last card in the deck decides the trump suit. It is the last card to be drawn.
   getTrump() {
-    this.trump = this.deck[this.deck.length - 1].suit;
+    this.trumpCard = this.deck[this.deck.length - 1];
+    this.trump = this.trumpCard.suit;
     console.log(`Trump suit is ${this.trump}`);
   }
 
-  // adds player if there is space
-  // TODO: make sure the game didn't start
+  getPlayerBySocketId(socketId) {
+    return this.players.find((player) => player.socket.id === socketId);
+  }
+
+  playerHasCard(player, card) {
+    return player.hand.some((c) => sameCard(c, card));
+  }
+
+  // Removes the card from the player's hand and returns the server's copy of it
+  removeFromHand(player, card) {
+    const i = player.hand.findIndex((c) => sameCard(c, card));
+    return player.hand.splice(i, 1)[0];
+  }
+
+  // adds player if there is space and the game hasn't started
   playerJoin(socket, playerName) {
-    if (this.players.length < this.maxPlayers) {
+    if (!this.started && this.players.length < this.maxPlayers) {
       const player = {
         socket: socket,
         name: playerName,
@@ -188,67 +242,80 @@ class Game {
   sendHands() {
     console.log("sending hand");
     this.players.forEach((player) => {
-      player.socket.emit("getHand", JSON.stringify(player.hand));
+      player.socket.emit("getHand", player.hand);
     });
   }
 
-  playCard(card, playerSocketId) {
-    if (this.canPlayCard(card, playerSocketId)) {
-      emitToGame(this.id, "cardPlayed", card);
-      this.cardsInPlay.push(card);
-      this.cardsAttacking.push(card);
-      emitToGame(this.id, "attackPlayed", card);
-    }
-  }
-
-  playDefend(defendCard, attackCard, playerSocketId) {
-    const player = this.getPlayerBySocketId(playerSocketId);
-
-    if (
-      this.playerHasCard(player, defendCard) &&
-      this.canDefend(defendCard, attackCard, player)
-    ) {
-      this.cardsInPlay.push(defendCard);
-      this.cardsAttacking.splice(this.cardsAttacking.indexOf(attackCard), 1);
-      emitToGame(this.id, "defendPlayed", defendCard, attackCard);
-    }
-  }
-
   canPlayAttack(card, player) {
-    // if first attack only the attacker can plat
-    if (this.cardsInPlay.length === 0 && this.currentAttacker === player) {
-      player.socket.emit("canPlay", card);
-      return true;
+    if (player === this.currentDefender) return false;
+    if (!this.playerHasCard(player, card)) return false;
+
+    // Max 6 attacks per round, and never more unbeaten cards than the defender can answer
+    if (this.attackCount >= this.maxAttacks) return false;
+    if (this.cardsAttacking.length >= this.currentDefender.hand.length) {
+      return false;
     }
 
-    if (this.cardsInPlay.length > 0 && this.currentDefender !== player) {
-      return this.cardsInPlay.some(c.rank === card.rank);
+    // if first attack only the attacker can play
+    if (this.cardsInPlay.length === 0) {
+      return player === this.currentAttacker;
     }
-    return false;
+
+    // after that, the rank must already be on the table
+    return this.cardsInPlay.some((c) => c.rank === card.rank);
   }
 
   canDefend(defendCard, attackCard, player) {
+    if (player !== this.currentDefender) return false;
+    if (!this.playerHasCard(player, defendCard)) return false;
+
+    // the attack card must still be on the table and not beaten yet
+    if (!this.cardsAttacking.some((c) => sameCard(c, attackCard))) {
+      return false;
+    }
+
     if (
       defendCard.suit === attackCard.suit &&
       defendCard.rank > attackCard.rank
     ) {
-      player.socket.emit("canPlay", defendCard);
-      return true;
-    } else if (
-      defendCard.suit === this.trump &&
-      attackCard.suit !== this.trump
-    ) {
-      player.socket.emit("canPlay", defendCard);
       return true;
     }
-    return false;
+    return defendCard.suit === this.trump && attackCard.suit !== this.trump;
   }
 
-  // select the first attacker buy who has the lowest trump card. selects the defender as the person next to attacker.
-  sentFirstAttackAndDefender() {
+  playAttack(card, playerSocketId) {
+    const player = this.getPlayerBySocketId(playerSocketId);
+    if (!player || !this.canPlayAttack(card, player)) return;
+
+    const played = this.removeFromHand(player, card);
+    player.socket.emit("canPlay", played);
+
+    this.cardsInPlay.push(played);
+    this.cardsAttacking.push(played);
+    this.attackCount++;
+    emitToGame(this.id, "attackPlayed", played);
+  }
+
+  playDefend(defendCard, attackCard, playerSocketId) {
+    const player = this.getPlayerBySocketId(playerSocketId);
+    if (!player || !this.canDefend(defendCard, attackCard, player)) return;
+
+    const played = this.removeFromHand(player, defendCard);
+    player.socket.emit("canPlay", played);
+
+    this.cardsInPlay.push(played);
+
+    const i = this.cardsAttacking.findIndex((c) => sameCard(c, attackCard));
+    const beaten = this.cardsAttacking.splice(i, 1)[0];
+
+    emitToGame(this.id, "defendPlayed", played, beaten);
+  }
+
+  // select the first attacker by who has the lowest trump card. selects the defender as the person next to attacker.
+  sendFirstAttackAndDefender() {
     let cardLowest = null;
-    for (let player of this.players) {
-      for (let card of player.hand) {
+    for (const player of this.players) {
+      for (const card of player.hand) {
         if (card.suit === this.trump) {
           if (!cardLowest || card.rank < cardLowest.rank) {
             cardLowest = card;
@@ -268,11 +335,16 @@ class Game {
   }
 
   startGame() {
-    console.log(`Game ${this.id} is starting with players:`, this.players);
+    this.started = true;
+    console.log(
+      `Game ${this.id} is starting with players:`,
+      this.players.map((p) => p.name),
+    );
     this.createDeck();
     this.shuffleDeck();
     this.dealCards();
     this.getTrump();
+    emitToGame(this.id, "trump", this.trumpCard);
     this.sendHands();
     this.sendFirstAttackAndDefender();
   }

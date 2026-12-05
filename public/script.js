@@ -1,27 +1,27 @@
 const socket = io();
 
 let currentGame;
-let myId;
-let selectedCard;
+let selectedCard = null;
 
 const Hand = new Map();
 const AttackCards = new Map();
 
 let message;
 let handDiv;
-let attatckDiv;
+let attackDiv;
+let trumpDiv;
 
 // Wait for the DOM to load before querying elements
 document.addEventListener("DOMContentLoaded", () => {
   message = document.querySelector(".message");
   handDiv = document.querySelector(".hand");
-  attatckDiv = document.querySelector(".attack");
+  attackDiv = document.querySelector(".attack");
+  trumpDiv = document.querySelector(".trump");
 });
 
 socket.on("connect", () => {
-  myId = socket.id;
   console.log("Connected to server");
-  console.log("My socket ID:", myId);
+  console.log("My socket ID:", socket.id);
 
   socket.emit("joinGame", "Kevin");
 });
@@ -40,14 +40,19 @@ socket.on("gameReady", (game) => {
   console.log(`Game ${game.id} is ready with players:`, game.players);
 });
 
-socket.on("getHand", (sHand) => {
-  const hand = JSON.parse(sHand);
-  console.log("your hand is");
-  console.log(hand);
+socket.on("trump", (card) => {
+  trumpDiv.innerHTML = "";
+  trumpDiv.appendChild(createCardElement(card));
+});
+
+socket.on("getHand", (hand) => {
+  console.log("your hand is", hand);
   handDiv.innerHTML = "";
+  Hand.clear();
+  selectedCard = null;
   hand.forEach((card) => {
     const cardDiv = createCardElement(card);
-    cardDiv.addEventListener("click", (e) => playAttackCard(e));
+    cardDiv.addEventListener("click", playAttackCard);
     handDiv.appendChild(cardDiv);
 
     Hand.set(cardDiv, card);
@@ -64,39 +69,56 @@ socket.on("defender", () => {
   console.log("You are the Defender");
 });
 
-// need to add more functionality to attack card.
+// Each attack card sits in its own wrapper so a defend card can be placed on top of it
 socket.on("attackPlayed", (card) => {
   console.log("Card played:", card);
+  const pair = document.createElement("div");
+  pair.className = "pair";
+
   const cardDiv = createCardElement(card);
-  cardDiv.addEventListener("click", (e) => playDefendCard(e));
   cardDiv.className += " attack-card";
-  attatckDiv.appendChild(cardDiv);
-  AttackCards.set(cardDiv, card);
+  pair.appendChild(cardDiv);
+
+  pair.addEventListener("click", playDefendCard);
+  attackDiv.appendChild(pair);
+  AttackCards.set(pair, card);
 });
 
 socket.on("disconnect", () => {
   console.log("Disconnected from server");
 });
 
+socket.on("playerLeft", () => {
+  message.textContent = "The other player left. Refresh to start a new game.";
+});
+
+// The server accepted our card, so remove it from our hand
 socket.on("canPlay", (card) => {
-  for (let [cardDiv, storedCard] of Hand.entries()) {
+  for (const [cardDiv, storedCard] of Hand.entries()) {
     if (storedCard.rank === card.rank && storedCard.suit === card.suit) {
       Hand.delete(cardDiv);
       cardDiv.remove();
+      if (selectedCard === cardDiv) selectedCard = null;
       break;
     }
   }
 });
 
-
 socket.on("defendPlayed", (defendCard, attackCard) => {
-console.log("Defend card played:", defendCard);
-console.log("Against attack card:", attackCard);
-const attackHTMLElement = [...AttackCards].find(([key, value]) =>  value.rank === attackCard.rank && value.suit === attackCard.suit)[0];
-attackHTMLElement.removeEventListener("click", playDefendCard);
-const cardDiv = createCardElement(defendCard);
-cardDiv.className += " defend-card";
-attackHTMLElement.appendChild(cardDiv);
+  console.log("Defend card played:", defendCard, "against", attackCard);
+  const entry = [...AttackCards].find(
+    ([, value]) =>
+      value.rank === attackCard.rank && value.suit === attackCard.suit,
+  );
+  if (!entry) return;
+
+  const pair = entry[0];
+  pair.removeEventListener("click", playDefendCard);
+  AttackCards.delete(pair);
+
+  const cardDiv = createCardElement(defendCard);
+  cardDiv.className += " defend-card";
+  pair.appendChild(cardDiv);
 });
 
 // create a card element and return it
@@ -109,23 +131,24 @@ function createCardElement(card) {
   return cardDiv;
 }
 
-// send a card off to the server
-function playAttackCard(card) {
-  if (card.target === selectedCard) {
-    socket.emit("playCard", Hand.get(card.target), myId);
+// first click selects a card, clicking it again plays it as an attack
+function playAttackCard(e) {
+  const cardDiv = e.currentTarget;
+  if (cardDiv === selectedCard) {
+    socket.emit("attack", Hand.get(cardDiv));
   } else {
-    selectedCard = card.target;
+    if (selectedCard) selectedCard.classList.remove("selected");
+    selectedCard = cardDiv;
+    cardDiv.classList.add("selected");
   }
 }
 
-function playDefendCard(card) {
-  console.log("card.target:", card.target);
-  if (selectedCard !== null) {
-    socket.emit(
-      "defendCard",
-      Hand.get(selectedCard),
-      AttackCards.get(card.target),
-      myId
-    );
-  }
+// select a card from your hand, then click an attack card to beat it
+function playDefendCard(e) {
+  if (!selectedCard || !Hand.has(selectedCard)) return;
+  socket.emit(
+    "defend",
+    Hand.get(selectedCard),
+    AttackCards.get(e.currentTarget),
+  );
 }
