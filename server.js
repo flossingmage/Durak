@@ -172,7 +172,7 @@ class Game {
     this.deck = [];
     const Suits = ["hearts", "diamonds", "clubs", "spades"];
     //const Ranks = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14];
-    const Ranks = [10, 11, 12, 13, 14];
+    const Ranks = [12, 13, 14];
 
     for (const Suit of Suits) {
       for (const Rank of Ranks) {
@@ -252,7 +252,7 @@ class Game {
     });
   }
 
-  canPlayAttack(card, player) {
+  canAttack(card, player) {
     if (player === this.currentDefender) return false;
     if (!this.playerHasCard(player, card)) return false;
 
@@ -291,7 +291,7 @@ class Game {
 
   playAttack(card, playerSocketId) {
     const player = this.getPlayerBySocketId(playerSocketId);
-    if (!player || !this.canPlayAttack(card, player)) return;
+    if (!player || !this.canAttack(card, player)) return;
 
     const played = this.removeFromHand(player, card);
     player.socket.emit("canPlay", played);
@@ -330,12 +330,27 @@ class Game {
 
     if (this.cardsAttacking.length > 0) {
       this.defenderPickedUp();
+    }
 
-      const nextAttackerIndex =
-        (this.players.indexOf(this.currentDefender) + 1) % this.players.length;
-      this.currentAttacker = this.players[nextAttackerIndex];
-    } else {
+    // save the index incase the deffender won.
+    currentDefenderIndex = this.players.indexOf(this.currentDefender);
+
+    this.players.forEach((player) => {
+      if (this.checkIfPlayerWon(player)) this.playerWon(player);
+    });
+
+    if (this.checkIfGameOver()) return;
+
+    // makes sure the defender isn't out
+    if (
+      !this.checkIfPlayerWon(this.currentDefender) &&
+      this.cardsAttacking.length === 0
+    ) {
       this.currentAttacker = this.currentDefender;
+    } else {
+      const nextAttackerIndex =
+        (currentDefenderIndex + 1) % this.players.length;
+      this.currentAttacker = this.players[nextAttackerIndex];
     }
 
     const nextDefenderIndex =
@@ -353,6 +368,29 @@ class Game {
     this.cardsInPlay = [];
     this.cardsAttacking = [];
     this.attackCount = 0;
+  }
+
+  checkIfPlayerWon(player) {
+    return this.deck.length === 0 && player.hand.length === 0;
+  }
+
+  playerWon(player) {
+    emitToGame(this.id, "playerWon", player.id);
+    this.players = this.players.filter((p) => p !== player);
+  }
+
+  checkIfGameOver() {
+    if (this.players.length < 2) {
+      if (this.players.length === 1) {
+        emitToGame(this.id, "gameOver", this.players[0].id);
+      } else {
+        emitToGame(this.id, "gameOver", null);
+      }
+      games.delete(this.id);
+      console.log(`Game ${this.id} ended`);
+      return true;
+    }
+    return false;
   }
 
   receiveEndTurnRequest(playerSocketId) {
@@ -403,10 +441,11 @@ class Game {
     });
     this.createDeck();
     this.shuffleDeck();
-    this.dealCards();
     this.getTrump();
-    emitToGame(this.id, "trump", this.trumpCard);
+    this.dealCards();
     this.sendFirstAttackAndDefender();
+
+    emitToGame(this.id, "trump", this.trumpCard);
   }
 }
 

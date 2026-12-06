@@ -5,6 +5,11 @@
   </head>
   <body>
     <h1 class="message">Welcome to the Main Page</h1>
+    <div class="status"></div>
+    <div class="game-over hidden">
+      <h2 class="game-over-text"></h2>
+      <button class="play-again">Play again</button>
+    </div>
     <div class="trump"></div>
     <div class="attack"></div>
     <div class="hand"></div>
@@ -14,6 +19,36 @@
       text-align: center;
       font-size: 24px;
       color: #333;
+    }
+    .status {
+      text-align: center;
+      color: #2a7a2a;
+      font-size: 18px;
+    }
+    .hidden {
+      display: none;
+    }
+    .game-over {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.6);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      z-index: 10;
+    }
+    .game-over.hidden {
+      display: none;
+    }
+    .game-over-text {
+      color: white;
+      font-size: 36px;
+    }
+    .play-again {
+      font-size: 20px;
+      padding: 10px 24px;
+      cursor: pointer;
     }
     .card {
       margin: 5px;

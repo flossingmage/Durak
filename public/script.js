@@ -4,6 +4,11 @@ let currentGame;
 let myPlayerId;
 let selectedCard = null;
 let endTurnRequested = false;
+let iAmOut = false; // true once I've emptied my hand and left the game
+let gameIsOver = false;
+
+// player id -> name, filled in when the game starts
+const PlayerNames = new Map();
 
 const Hand = new Map();
 const AttackCards = new Map();
@@ -12,6 +17,9 @@ let message;
 let handDiv;
 let attackDiv;
 let trumpDiv;
+let statusDiv;
+let gameOverDiv;
+let gameOverText;
 
 // Wait for the DOM to load before querying elements
 document.addEventListener("DOMContentLoaded", () => {
@@ -19,9 +27,18 @@ document.addEventListener("DOMContentLoaded", () => {
   handDiv = document.querySelector(".hand");
   attackDiv = document.querySelector(".attack");
   trumpDiv = document.querySelector(".trump");
+  statusDiv = document.querySelector(".status");
+  gameOverDiv = document.querySelector(".game-over");
+  gameOverText = document.querySelector(".game-over-text");
+
+  // the server ties a socket to one game, so reloading is the simplest way to join a new one
+  document.querySelector(".play-again").addEventListener("click", () => {
+    location.reload();
+  });
 
   // clicking the trump card asks the server to end the turn
   trumpDiv.addEventListener("click", () => {
+    if (iAmOut || gameIsOver) return;
     socket.emit("endTurn");
   });
 });
@@ -40,6 +57,7 @@ socket.on("gameJoined", (data) => {
 });
 
 socket.on("endTurnRequested", (playerId) => {
+  if (gameIsOver || iAmOut) return;
   if (playerId === myPlayerId) {
     endTurnRequested = true;
   }
@@ -50,10 +68,13 @@ socket.on("endTurnRequested", (playerId) => {
 
 // clear the table and show the new roles
 socket.on("turnEnded", ({ attackerId, defenderId }) => {
+  if (gameIsOver) return;
   endTurnRequested = false;
   attackDiv.innerHTML = "";
   AttackCards.clear();
-  if (myPlayerId === attackerId) {
+  if (iAmOut) {
+    message.textContent = "You're out! Watching the rest of the game...";
+  } else if (myPlayerId === attackerId) {
     message.textContent = "You are the Attacker";
   } else if (myPlayerId === defenderId) {
     message.textContent = "You are the Defender";
@@ -69,6 +90,8 @@ socket.on("waitingForPlayer", (data) => {
 
 socket.on("gameReady", (game) => {
   console.log(`Game ${game.id} is ready with players:`, game.players);
+  PlayerNames.clear();
+  game.players.forEach((p) => PlayerNames.set(p.id, p.name));
 });
 
 socket.on("trump", (card) => {
@@ -115,11 +138,43 @@ socket.on("attackPlayed", (card) => {
   AttackCards.set(pair, card);
 });
 
+// a player emptied their hand after the deck ran out, so they are safe
+socket.on("playerWon", (playerId) => {
+  if (playerId === myPlayerId) {
+    iAmOut = true;
+    handDiv.innerHTML = "";
+    Hand.clear();
+    selectedCard = null;
+    message.textContent = "You're out! Watching the rest of the game...";
+    addStatus("You got rid of all your cards!");
+  } else {
+    addStatus(`${getPlayerName(playerId)} got rid of all their cards!`);
+  }
+});
+
+// the last player left holding cards is the Durak (the loser)
+socket.on("gameOver", (loserId) => {
+  gameIsOver = true;
+  selectedCard = null;
+
+  // null means the last players ran out of cards at the same time
+  if (loserId === null) {
+    gameOverText.textContent = "Game over! It's a tie, nobody is the Durak.";
+  } else if (loserId === myPlayerId) {
+    gameOverText.textContent = "Game over! You are the Durak.";
+  } else {
+    gameOverText.textContent = `Game over! ${getPlayerName(loserId)} is the Durak. You win!`;
+  }
+  message.textContent = "Game over";
+  gameOverDiv.classList.remove("hidden");
+});
+
 socket.on("disconnect", () => {
   console.log("Disconnected from server");
 });
 
 socket.on("playerLeft", () => {
+  if (gameIsOver) return;
   message.textContent = "The other player left. Refresh to start a new game.";
 });
 
@@ -152,6 +207,16 @@ socket.on("defendPlayed", (defendCard, attackCard) => {
   pair.appendChild(cardDiv);
 });
 
+function getPlayerName(playerId) {
+  return PlayerNames.get(playerId) || `Player ${playerId + 1}`;
+}
+
+function addStatus(text) {
+  const line = document.createElement("div");
+  line.textContent = text;
+  statusDiv.appendChild(line);
+}
+
 // create a card element and return it
 function createCardElement(card) {
   const cardDiv = document.createElement("img");
@@ -164,6 +229,7 @@ function createCardElement(card) {
 
 // first click selects a card, clicking it again plays it as an attack
 function playAttackCard(e) {
+  if (iAmOut || gameIsOver) return;
   const cardDiv = e.currentTarget;
   if (cardDiv === selectedCard) {
     socket.emit("attack", Hand.get(cardDiv));
@@ -176,6 +242,7 @@ function playAttackCard(e) {
 
 // select a card from your hand, then click an attack card to beat it
 function playDefendCard(e) {
+  if (iAmOut || gameIsOver) return;
   if (!selectedCard || !Hand.has(selectedCard)) return;
   socket.emit(
     "defend",
