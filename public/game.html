@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Durak</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <div class="game">
+      <header class="top-bar">
+        <h1 class="message">Joining game...</h1>
+      </header>
+      <div class="status"></div>
+      <div class="opponents"></div>
+
+      <aside class="deck">
+        <div class="trump" title="Trump card"></div>
+        <div class="deck-label">Trump</div>
+        <button class="end-turn" type="button">End turn</button>
+      </aside>
+
+      <main class="table">
+        <div class="attack"></div>
+      </main>
+
+      <div class="hand"></div>
+
+      <div class="game-over hidden">
+        <div class="game-over-box">
+          <h2 class="game-over-text"></h2>
+          <button class="play-again">Back to menu</button>
+        </div>
+      </div>
+    </div>
+
+    <script src="/socket.io/socket.io.js"></script>
+    <script src="game.js"></script>
+  </body>
+</html>

@@ -9,6 +9,8 @@ let gameIsOver = false;
 
 // player id -> name, filled in when the game starts
 const PlayerNames = new Map();
+// player id -> element showing how many cards that opponent holds
+const OpponentRows = new Map();
 
 const Hand = new Map();
 const AttackCards = new Map();
@@ -18,6 +20,7 @@ let handDiv;
 let attackDiv;
 let trumpDiv;
 let statusDiv;
+let opponentsDiv;
 let gameOverDiv;
 let gameOverText;
 
@@ -28,26 +31,35 @@ document.addEventListener("DOMContentLoaded", () => {
   attackDiv = document.querySelector(".attack");
   trumpDiv = document.querySelector(".trump");
   statusDiv = document.querySelector(".status");
+  opponentsDiv = document.querySelector(".opponents");
   gameOverDiv = document.querySelector(".game-over");
   gameOverText = document.querySelector(".game-over-text");
 
-  // the server ties a socket to one game, so reloading is the simplest way to join a new one
   document.querySelector(".play-again").addEventListener("click", () => {
-    location.reload();
+    location.href = "/";
   });
 
-  // clicking the trump card asks the server to end the turn
-  trumpDiv.addEventListener("click", () => {
+  // asks the server to end the turn (everyone has to agree)
+  document.querySelector(".end-turn").addEventListener("click", () => {
     if (iAmOut || gameIsOver) return;
     socket.emit("endTurn");
   });
 });
 
+// settings chosen on the menu page. Without them (e.g. after a refresh) go back to the menu.
+const joinSettings = JSON.parse(sessionStorage.getItem("durakJoin") || "null");
+sessionStorage.removeItem("durakJoin");
+if (!joinSettings) location.replace("/");
+
+let joined = false;
 socket.on("connect", () => {
   console.log("Connected to server");
   console.log("My socket ID:", socket.id);
-
-  socket.emit("joinGame", "Kevin");
+  // only join once, a reconnect gets a new socket that isn't in our game
+  if (joinSettings && !joined) {
+    joined = true;
+    socket.emit("joinGame", joinSettings);
+  }
 });
 
 socket.on("gameJoined", (data) => {
@@ -92,6 +104,39 @@ socket.on("gameReady", (game) => {
   console.log(`Game ${game.id} is ready with players:`, game.players);
   PlayerNames.clear();
   game.players.forEach((p) => PlayerNames.set(p.id, p.name));
+  buildOpponentRows(game.players);
+  // the attacker and defender get their own message right after this
+  message.textContent = "The game has started";
+});
+
+// one row per other player: their name and how many cards they hold
+function buildOpponentRows(players) {
+  opponentsDiv.innerHTML = "";
+  OpponentRows.clear();
+  players.forEach((p) => {
+    if (p.id === myPlayerId) return;
+    const row = document.createElement("div");
+    row.className = "opponent";
+
+    const name = document.createElement("span");
+    name.className = "opponent-name";
+    name.textContent = p.name;
+
+    const count = document.createElement("span");
+    count.className = "opponent-count";
+    count.textContent = "0";
+
+    row.append(name, count);
+    opponentsDiv.appendChild(row);
+    OpponentRows.set(p.id, row);
+  });
+}
+
+socket.on("cardCount", (playerId, count) => {
+  const row = OpponentRows.get(playerId);
+  if (!row) return; // it's me, my own hand is already shown
+  row.querySelector(".opponent-count").textContent = count;
+  row.title = `${getPlayerName(playerId)} has ${count} card${count === 1 ? "" : "s"}`;
 });
 
 socket.on("trump", (card) => {
@@ -148,6 +193,11 @@ socket.on("playerWon", (playerId) => {
     message.textContent = "You're out! Watching the rest of the game...";
     addStatus("You got rid of all your cards!");
   } else {
+    const row = OpponentRows.get(playerId);
+    if (row) {
+      row.classList.add("out");
+      row.querySelector(".opponent-count").textContent = "0";
+    }
     addStatus(`${getPlayerName(playerId)} got rid of all their cards!`);
   }
 });
@@ -175,7 +225,7 @@ socket.on("disconnect", () => {
 
 socket.on("playerLeft", () => {
   if (gameIsOver) return;
-  message.textContent = "The other player left. Refresh to start a new game.";
+  message.textContent = "The other player left. Refresh to go back to the menu.";
 });
 
 // The server accepted our card, so remove it from our hand

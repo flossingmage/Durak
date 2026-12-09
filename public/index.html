@@ -1,104 +1,45 @@
 <!doctype html>
 <html lang="en">
   <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Durak</title>
+    <link rel="stylesheet" href="style.css" />
   </head>
   <body>
-    <h1 class="message">Welcome to the Main Page</h1>
-    <div class="status"></div>
-    <div class="game-over hidden">
-      <h2 class="game-over-text"></h2>
-      <button class="play-again">Play again</button>
+    <div class="menu">
+      <form class="menu-box">
+        <div class="menu-suits">♠ ♥ ♣ ♦</div>
+        <h1 class="menu-title">Durak</h1>
+        <p class="menu-subtitle">Don't be the fool.</p>
+        <label class="menu-field">
+          Your name
+          <input
+            class="name-input"
+            type="text"
+            maxlength="20"
+            placeholder="Player"
+            autocomplete="off"
+          />
+        </label>
+        <label class="menu-field">
+          Players
+          <select class="players-select">
+            <option value="2">2</option>
+            <option value="3" selected>3</option>
+            <option value="4">4</option>
+            <option value="5">5</option>
+            <option value="6">6</option>
+          </select>
+        </label>
+        <label class="menu-check">
+          <input class="full-deck-check" type="checkbox" />
+          Use the full deck (52 cards, 2–A)
+        </label>
+        <button class="play-button" type="submit">Play</button>
+      </form>
     </div>
-    <div class="trump"></div>
-    <div class="attack"></div>
-    <div class="hand"></div>
-  </body>
-  <style>
-    .message {
-      text-align: center;
-      font-size: 24px;
-      color: #333;
-    }
-    .status {
-      text-align: center;
-      color: #2a7a2a;
-      font-size: 18px;
-    }
-    .hidden {
-      display: none;
-    }
-    .game-over {
-      position: fixed;
-      inset: 0;
-      background: rgba(0, 0, 0, 0.6);
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      z-index: 10;
-    }
-    .game-over.hidden {
-      display: none;
-    }
-    .game-over-text {
-      color: white;
-      font-size: 36px;
-    }
-    .play-again {
-      font-size: 20px;
-      padding: 10px 24px;
-      cursor: pointer;
-    }
-    .card {
-      margin: 5px;
-      border: 1px solid #ccc;
-      border-radius: 8px;
-      box-shadow: 2px 2px 6px rgba(0, 0, 0, 0.1);
-      transition: transform 0.2s;
-    }
-    .card:hover {
-      transform: scale(1.05);
-      box-shadow: 4px 4px 12px rgba(0, 0, 0, 0.2);
-    }
-    .card.selected {
-      transform: translateY(-20px);
-      border: 2px solid gold;
-    }
-    .trump {
-      position: absolute;
-      left: 20px;
-      top: 50%;
-      transform: translateY(-50%) rotate(90deg);
-      cursor: pointer;
-    }
-    .hand {
-      text-align: center;
-      position: absolute;
-      bottom: 0;
-      width: 100%;
-      padding: 10px;
-    }
-    .attack {
-      text-align: center;
-      padding: 10px;
-    }
-    .pair {
-      position: relative;
-      display: inline-block;
-      margin: 0 20px 40px 0;
-    }
-    .attack-card {
-      border: 2px solid red;
-    }
-    .defend-card {
-      position: absolute;
-      border: 2px solid blue;
-      top: 30px;
-      left: 30px;
-    }
-  </style>
 
-  <script src="/socket.io/socket.io.js"></script>
-  <script src="script.js"></script>
+    <script src="menu.js"></script>
+  </body>
 </html>

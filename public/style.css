@@ -1,0 +1,430 @@
+:root {
+  --felt: #1f6b3a;
+  --felt-dark: #0f3d20;
+  --gold: #f2c14e;
+  --cream: #fdf8ec;
+  --ink: #1d2b22;
+  --card-w: clamp(72px, 8.5vw, 121px);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  font-family: "Segoe UI", system-ui, sans-serif;
+  color: var(--cream);
+  background:
+    radial-gradient(ellipse at center, var(--felt) 0%, var(--felt-dark) 85%);
+}
+
+.hidden {
+  display: none !important;
+}
+
+button {
+  font: inherit;
+  cursor: pointer;
+  border: none;
+  border-radius: 999px;
+  transition:
+    transform 0.15s,
+    background 0.15s,
+    box-shadow 0.15s;
+}
+button:active {
+  transform: translateY(1px);
+}
+
+/* ---------- main menu ---------- */
+.menu {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.menu-box {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 300px;
+  padding: 32px 32px 28px;
+  color: var(--ink);
+  background: var(--cream);
+  border-radius: 16px;
+  border: 3px solid var(--gold);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+}
+.menu-suits {
+  text-align: center;
+  font-size: 22px;
+  letter-spacing: 6px;
+  color: #b3262e;
+}
+.menu-title {
+  margin: -8px 0 0;
+  text-align: center;
+  font-family: Georgia, serif;
+  font-size: 52px;
+  color: var(--felt-dark);
+}
+.menu-subtitle {
+  margin: -12px 0 8px;
+  text-align: center;
+  font-style: italic;
+  color: #6b6b6b;
+}
+.menu-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  color: #6b6b6b;
+}
+.menu-field input,
+.menu-field select {
+  font: inherit;
+  font-size: 18px;
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: 0;
+  padding: 10px 12px;
+  color: var(--ink);
+  background: #fff;
+  border: 2px solid #ddd;
+  border-radius: 8px;
+  outline: none;
+}
+.menu-field input:focus,
+.menu-field select:focus {
+  border-color: var(--felt);
+}
+.menu-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 15px;
+  color: var(--ink);
+  cursor: pointer;
+  user-select: none;
+}
+.menu-check input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--felt);
+  cursor: pointer;
+}
+.play-button {
+  margin-top: 8px;
+  padding: 12px;
+  font-size: 20px;
+  font-weight: 700;
+  color: #fff;
+  background: var(--felt);
+  box-shadow: 0 4px 0 var(--felt-dark);
+}
+.play-button:hover {
+  background: #258046;
+}
+
+/* ---------- game screen ---------- */
+.game {
+  position: fixed;
+  inset: 0;
+}
+
+.top-bar {
+  position: absolute;
+  top: 16px;
+  left: 0;
+  right: 0;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+.message {
+  margin: 0;
+  padding: 10px 28px;
+  font-size: 22px;
+  font-weight: 600;
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 999px;
+  backdrop-filter: blur(4px);
+}
+.message:empty {
+  visibility: hidden;
+}
+
+/* event log in the top right */
+.status {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: 260px;
+  max-height: 40vh;
+  overflow-y: auto;
+}
+.status div {
+  padding: 8px 12px;
+  font-size: 14px;
+  background: rgba(0, 0, 0, 0.35);
+  border-left: 3px solid var(--gold);
+  border-radius: 6px;
+  animation: slide-in 0.3s ease-out;
+}
+
+/* other players and how many cards they hold, top left */
+.opponents {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.opponent {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  min-width: 150px;
+  padding: 8px 12px;
+  font-size: 14px;
+  background: rgba(0, 0, 0, 0.35);
+  border-left: 3px solid var(--gold);
+  border-radius: 6px;
+}
+.opponent.out {
+  opacity: 0.5;
+}
+.opponent-name {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 140px;
+}
+.opponent-count {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 700;
+  color: var(--gold);
+}
+.opponent-count::before {
+  content: "";
+  width: 12px;
+  height: 17px;
+  border-radius: 2px;
+  border: 1px solid var(--cream);
+  background: repeating-linear-gradient(
+    45deg,
+    #b3262e 0 3px,
+    #8a1c23 3px 6px
+  );
+}
+
+/* trump card + end turn, on the left */
+.deck {
+  position: absolute;
+  left: 24px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+.trump {
+  width: calc(var(--card-w) * 1.4);
+  height: calc(var(--card-w) * 1.4);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.trump .card {
+  transform: rotate(90deg);
+  cursor: default;
+}
+.trump .card:hover {
+  transform: rotate(90deg);
+}
+.deck-label {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+.end-turn {
+  margin-top: 8px;
+  padding: 10px 22px;
+  font-weight: 700;
+  color: var(--ink);
+  background: var(--gold);
+  box-shadow: 0 4px 0 #b08a2c;
+}
+.end-turn:hover {
+  background: #f7d27a;
+}
+
+/* the middle of the table where attacks are played */
+.table {
+  position: absolute;
+  top: 90px;
+  bottom: calc(var(--card-w) * 1.4 + 40px);
+  left: calc(var(--card-w) * 1.4 + 60px);
+  right: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.attack {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 24px 40px;
+  max-width: 100%;
+}
+
+/* ---------- cards ---------- */
+.card {
+  display: block;
+  width: var(--card-w);
+  height: auto;
+  background: #fff;
+  border-radius: 8px;
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.3),
+    0 6px 14px rgba(0, 0, 0, 0.35);
+  transition:
+    transform 0.18s ease-out,
+    box-shadow 0.18s;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.pair {
+  position: relative;
+  padding: 0 calc(var(--card-w) * 0.25) calc(var(--card-w) * 0.35) 0;
+  cursor: pointer;
+  animation: deal-in 0.25s ease-out;
+}
+.pair:hover .attack-card {
+  box-shadow:
+    0 0 0 3px var(--gold),
+    0 6px 14px rgba(0, 0, 0, 0.35);
+}
+.defend-card {
+  position: absolute;
+  top: calc(var(--card-w) * 0.35);
+  left: calc(var(--card-w) * 0.25);
+  transform: rotate(8deg);
+  animation: deal-in 0.25s ease-out;
+}
+
+/* your hand: overlapping cards along the bottom */
+.hand {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  justify-content: center;
+  padding: 0 20px 20px;
+}
+.hand .card {
+  margin-left: calc(var(--card-w) * -0.3);
+  cursor: pointer;
+}
+.hand .card:first-child {
+  margin-left: 0;
+}
+.hand .card:hover {
+  transform: translateY(-16px);
+  position: relative;
+  z-index: 1;
+}
+.hand .card.selected {
+  transform: translateY(-36px);
+  position: relative;
+  z-index: 2;
+  box-shadow:
+    0 0 0 3px var(--gold),
+    0 0 20px rgba(242, 193, 78, 0.7),
+    0 10px 20px rgba(0, 0, 0, 0.4);
+}
+
+/* ---------- game over ---------- */
+.game-over {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(3px);
+}
+.game-over-box {
+  max-width: 420px;
+  padding: 32px 40px;
+  text-align: center;
+  color: var(--ink);
+  background: var(--cream);
+  border: 3px solid var(--gold);
+  border-radius: 16px;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+  animation: pop-in 0.3s ease-out;
+}
+.game-over-text {
+  margin: 0 0 24px;
+  font-family: Georgia, serif;
+  font-size: 28px;
+}
+.play-again {
+  padding: 12px 28px;
+  font-size: 18px;
+  font-weight: 700;
+  color: #fff;
+  background: var(--felt);
+  box-shadow: 0 4px 0 var(--felt-dark);
+}
+.play-again:hover {
+  background: #258046;
+}
+
+/* ---------- animations ---------- */
+@keyframes deal-in {
+  from {
+    opacity: 0;
+    transform: translateY(-20px) scale(0.9);
+  }
+}
+@keyframes slide-in {
+  from {
+    opacity: 0;
+    transform: translateX(20px);
+  }
+}
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+}
+  

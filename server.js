@@ -14,6 +14,11 @@ app.use(favicon(path.join(PUBLIC_DIR, "favicon.ico")));
 app.use(express.static(PUBLIC_DIR));
 const games = new Map();
 
+// player counts the main menu can choose from
+const MIN_PLAYERS = 2;
+const MAX_PLAYERS = 6;
+const MAX_PLAYERS_SMALL_DECK = 4;
+
 // Wraps a socket handler so a bad message can't crash the whole server
 function safe(handler) {
   return (...args) => {
@@ -41,15 +46,33 @@ function sameCard(a, b) {
 io.on("connection", (socket) => {
   socket.on(
     "joinGame",
-    safe((playerName) => {
+    safe((data) => {
       // A socket can only be in one game
       if (socket.gameId) return;
 
+      const playerName =
+        String((data && data.name) || "")
+          .trim()
+          .slice(0, 20) || "Player";
+      const requestedPlayers = Number(data && data.maxPlayers);
+      const isfullDeck = Boolean(data && data.fullDeck);
+      // the small 36-card deck only has enough cards for 4 players
+      const playerLimit = isfullDeck ? MAX_PLAYERS : MAX_PLAYERS_SMALL_DECK;
+      const maxPlayers =
+        Number.isInteger(requestedPlayers) && requestedPlayers >= MIN_PLAYERS
+          ? Math.min(requestedPlayers, playerLimit)
+          : 3;
+
       let game;
 
-      // Find a game that hasn't started and still has space
+      // Find a game with the same settings that hasn't started and still has space
       for (const g of games.values()) {
-        if (!g.started && g.players.length < g.maxPlayers) {
+        if (
+          !g.started &&
+          g.maxPlayers === maxPlayers &&
+          g.isfullDeck === isfullDeck &&
+          g.players.length < g.maxPlayers
+        ) {
           game = g;
           break;
         }
@@ -58,11 +81,11 @@ io.on("connection", (socket) => {
       // If no game found, create a new one
       if (!game) {
         const gameId = `game-${Date.now().toString(36) + Math.random().toString(36).substring(2, 15)}`;
-        game = new Game(gameId);
+        game = new Game(gameId, maxPlayers, isfullDeck);
         games.set(gameId, game);
       }
 
-      const player = game.playerJoin(socket, String(playerName || "Player"));
+      const player = game.playerJoin(socket, playerName);
       if (!player) return;
 
       socket.join(game.id);
@@ -151,11 +174,11 @@ function emitToGame(gameId, event, ...data) {
 }
 
 class Game {
-  constructor(id) {
+  constructor(id, maxPlayers = 3, isfullDeck = false) {
     this.id = id;
     this.deck = [];
     this.players = [];
-    this.maxPlayers = 3;
+    this.maxPlayers = maxPlayers;
     this.started = false;
     this.trump = null;
     this.trumpCard = null;
@@ -166,13 +189,16 @@ class Game {
     this.attackCount = 0;
     this.maxAttacks = 6;
     this.endTurnCount = 0;
+    this.isfullDeck = isfullDeck;
   }
 
   createDeck() {
     this.deck = [];
     const Suits = ["hearts", "diamonds", "clubs", "spades"];
-    //const Ranks = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14];
-    const Ranks = [12, 13, 14];
+    // full deck is 52 cards (2-A), the classic Durak deck is 36 cards (6-A)
+    const Ranks = this.isfullDeck
+      ? [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+      : [6, 7, 8, 9, 10, 11, 12, 13, 14];
 
     for (const Suit of Suits) {
       for (const Rank of Ranks) {
@@ -204,6 +230,7 @@ class Game {
       }
       console.log(`Dealt cards to player ${player.name}:`, player.hand);
     }
+    this.players.forEach((p) => emitToGame(this.id, "cardCount", p.id, p.hand.length));
   }
 
   // The last card in the deck decides the trump suit. It is the last card to be drawn.
@@ -300,6 +327,7 @@ class Game {
     this.cardsAttacking.push(played);
     this.attackCount++;
     emitToGame(this.id, "attackPlayed", played);
+    emitToGame(this.id, "cardCount", player.id, player.hand.length);
   }
 
   playDefend(defendCard, attackCard, playerSocketId) {
@@ -315,6 +343,10 @@ class Game {
     const beaten = this.cardsAttacking.splice(i, 1)[0];
 
     emitToGame(this.id, "defendPlayed", played, beaten);
+    emitToGame(this.id, "cardCount", player.id, player.hand.length);
+
+    // defender has used all their cards, end the turn
+    if (player.hand.length === 0) this.endTurn();
   }
 
   defenderPickedUp() {
@@ -333,7 +365,7 @@ class Game {
     }
 
     // save the index incase the deffender won.
-    currentDefenderIndex = this.players.indexOf(this.currentDefender);
+    const currentDefenderIndex = this.players.indexOf(this.currentDefender);
 
     this.players.forEach((player) => {
       if (this.checkIfPlayerWon(player)) this.playerWon(player);
